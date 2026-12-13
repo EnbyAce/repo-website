@@ -100,9 +100,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          sparse-checkout: jellyfin/
-          sparse-checkout-cone-mode: true
       
       - name: Download plugin artifacts
         uses: actions/download-artifact@v8
@@ -195,5 +192,5 @@ jobs:
       - name: Commit release files and manifest
         uses: stefanzweifel/git-auto-commit-action@v7
         with:
-          commit-message: Update releases and regenerate Jellyfin manifest
+          commit_message: Update releases and regenerate Jellyfin manifest
           file_pattern: Releases/ jellyfin/manifest.json
