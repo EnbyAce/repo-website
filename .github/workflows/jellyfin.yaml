@@ -85,7 +85,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
-          name: jellyfin-${{ matrix.plugin }}-${{ hashFiles(format('jellyfin/plugins/{0}/manifest.json', matrix.plugin)) }}
+          name: jellyfin-${{ matrix.plugin }}__${{ hashFiles(format('jellyfin/plugins/{0}/manifest.json', matrix.plugin)) }}
           path: jellyfin/plugins/${{ matrix.plugin }}/Binaries/Release/${{ matrix.plugin }}/net10.0/${{ matrix.plugin }}.dll
 
   regenerate-manifestjson:
@@ -114,7 +114,12 @@ jobs:
       - name: Regenerate jellyfin/manifest.json
         run: |
           for artifact in artifacts/*; do
-            PLUGIN_DIR="jellyfin/plugins/$(echo $artifact | cut -d/ -f2 | cut -d- -f2)"
+            ARTIFACT_NAME=$(basename "$artifact" .zip)
+
+            PLUGIN_NAME="${ARTIFACT_NAME#jellyfin-}"
+            PLUGIN_NAME="${PLUGIN_NAME%%__*}"
+
+            PLUGIN_DIR="jellyfin/plugins/$PLUGIN_NAME"
 
             PLUGIN_MANIFEST="$PLUGIN_DIR/manifest.json"
 
@@ -144,7 +149,7 @@ jobs:
                 --arg tag "$1" \
                 --arg changelog "$2" \
                 --arg targetAbi "$3" \
-                --arg checksum "$(md5sum "artifacts/$artifact" | awk '{print $1}')" \
+                --arg checksum "$(md5sum "$artifact" | awk '{print $1}')" \
                 --arg timestamp "$4" \
                 '(.[] | select(guid == $PLUGIN_GUID) | .versions) += [{
                   version: $tag,
@@ -158,7 +163,7 @@ jobs:
               mv /tmp/jellyfin.manifest.tmp jellyfin/manifest.json
             }
 
-            if jq -e --arg PLUGIN_GUID "$PLUGIN_GUID" '.[].guid | contains($PLUGIN_GUID)' jellyfin/manifest.json >/dev/null; then
+            if jq -e --arg PLUGIN_GUID "$PLUGIN_GUID" 'any(.[]; .guid == $PLUGIN_GUID)' jellyfin/manifest.json >/dev/null; then
               update_json_field "category" "$(jq -c .category $PLUGIN_MANIFEST)"
               update_json_field "name" "$(jq -c .name $PLUGIN_MANIFEST)"
               update_json_field "description" "$(jq -c .description $PLUGIN_MANIFEST)"
@@ -184,7 +189,7 @@ jobs:
               "$(jq -r .latestVersion.timestamp $PLUGIN_MANIFEST)"
             
             mkdir -p Releases
-            mv "artifacts/$artifact" "Releases/$artifact"
+            mv "$artifact" "Releases/$ARTIFACT_NAME.zip"
           done
 
       - name: Commit release files and manifest
