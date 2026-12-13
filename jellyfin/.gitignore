@@ -1,0 +1,5 @@
+/plugins/*/Binaries/**
+/plugins/*/obj/**
+/plugins/*/*.csproj
+
+/JellyfinPlugins.slnx

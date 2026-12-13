@@ -1,0 +1,15 @@
+{
+    "category": "General",
+    "name": "Bouncing DVD screensaver",
+    "description": "The classic bouncing DVD screensaver. Can optionally be configured to display a custom image instead.",
+    "overview": "The classic bouncing DVD screensaver.",
+    "guid": "cc62dcac-dee6-4f41-a811-5650da1748ed",
+    "owner": "Ace",
+    "imageUrl": "https://raw.githubusercontent.com/danieladov/JellyfinPluginManifest/master/resources/MergeVersions/thumb.png",
+    "latestVersion": {
+        "tag": "1.0.0",
+        "changelog": "Changelog test",
+        "targetAbi": "12.0",
+        "timestamp": "2026-10-17T19:15:00"
+    }
+}

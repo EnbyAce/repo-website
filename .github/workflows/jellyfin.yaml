@@ -1,0 +1,191 @@
+name: CI/CD for Jellyfin plugin repos
+
+on:
+  push:
+    paths:
+      - "jellyfin/plugins/*/Source/**"
+      - "jellyfin/plugins/*/manifest.json"
+      - "jellyfin/plugins/*/premake5.lua"
+  workflow_dispatch:
+
+jobs:
+  changes:
+    name: Check which Jellyfin plugins require updating
+    runs-on: ubuntu-latest
+    outputs:
+      plugins: ${{ steps.set-matrix.outputs.PLUGINS }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          sparse-checkout: jellyfin/plugins/
+          sparse-checkout-cone-mode: true
+      
+      - name: Detect changed plugins
+        id: set-matrix
+        run: |
+          if [ "${{ github.event_name }}" == "push" ]; then
+            echo "PLUGINS=$(git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" \
+              | grep "^jellyfin/plugins/" \
+              | cut -d "/" -f3 \
+              | sort -u \
+              | jq -R -s -c "split('\n') | map(select(length > 0))")" | tee -a "$GITHUB_OUTPUT"
+          else
+            echo "PLUGINS=$(find jellyfin/plugins -mindepth 1 -maxdepth 1 -type d -printf "%f\n" \
+              | sort \
+              | jq -R -s -c "split('\n') | map(select(length > 0))")" | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build ${{ matrix.plugin }} Jellyfin plugin
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.plugins != '[]'
+
+    strategy:
+      fail-fast: false
+      matrix:
+        plugin: ${{ fromJson(needs.changes.outputs.plugins) }}
+    
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            jellyfin/Directory.Build.props
+            jellyfin/premake5.lua
+            jellyfin/plugins/${{ matrix.plugin }}/Source/
+            jellyfin/plugins/${{ matrix.plugin }}/manifest.json
+            jellyfin/plugins/${{ matrix.plugin }}/premake5.lua
+          sparse-checkout-cone-mode: false
+
+      - name: Setup premake5
+        uses: abel0b/setup-premake@v2.4
+        with:
+          version: "5.0.0"
+
+      - name: Setup dotnet 10.0
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+      
+      - name: Generate project files
+        working-directory: jellyfin
+        run: premake5 vs2026
+      
+      - name: Build ${{ matrix.plugin }}
+        working-directory: jellyfin
+        run: dotnet build -c Release
+      
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: jellyfin-${{ matrix.plugin }}-${{ hashFiles(format('jellyfin/plugins/{0}/manifest.json', matrix.plugin)) }}
+          path: jellyfin/plugins/${{ matrix.plugin }}/Binaries/Release/${{ matrix.plugin }}/net10.0/${{ matrix.plugin }}.dll
+
+  regenerate-manifestjson:
+    name: Renegerate jellyfin/manifest.json
+    runs-on: ubuntu-latest
+    needs: [changes, build]
+    if: always() && github.event_name == 'workflow_dispatch' && needs.changes.outputs.plugins != '[]'
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: jellyfin/
+          sparse-checkout-cone-mode: true
+      
+      - name: Download plugin artifacts
+        uses: actions/download-artifact@v7
+        with:
+          pattern: jellyfin-*
+          path: artifacts/
+          skip-decompress: true
+      
+      - name: Regenerate jellyfin/manifest.json
+        run: |
+          for artifact in artifacts/*; do
+            PLUGIN_DIR="jellyfin/plugins/$(echo $artifact | cut -d/ -f2 | cut -d- -f2)"
+
+            PLUGIN_MANIFEST="$PLUGIN_DIR/manifest.json"
+
+            PLUGIN_GUID=$(jq -r .guid "$PLUGIN_MANIFEST")
+
+            update_json_field() {
+              jq \
+                --arg PLUGIN_GUID "$PLUGIN_GUID" \
+                --arg key "$1" \
+                --argjson value "$2" \
+                '(.[] | select(.guid == $PLUGIN_GUID)) |= . + {($key): $value}' \
+                jellyfin/manifest.json > /tmp/jellyfin.manifest.tmp
+              mv /tmp/jellyfin.manifest.tmp jellyfin/manifest.json
+            }
+
+            add_plugin_entry() {
+              jq \
+                --arg PLUGIN_GUID "$PLUGIN_GUID" \
+                '. += [{"guid": $PLUGIN_GUID}]' \
+                jellyfin/manifest.json > /tmp/jellyfin.manifest.tmp
+              mv /tmp/jellyfin.manifest.tmp jellyfin/manifest.json
+            }
+
+            add_version_entry() {
+              jq \
+                --arg PLUGIN_GUID "$PLUGIN_GUID" \
+                --arg tag "$1" \
+                --arg changelog "$2" \
+                --arg targetAbi "$3" \
+                --arg checksum "$(md5sum "artifacts/$artifact" | awk '{print $1}')" \
+                --arg timestamp "$4" \
+                '(.[] | select(guid == $PLUGIN_GUID) | .versions) += [{
+                  version: $tag,
+                  changelog: $changelog,
+                  targetAbi: $targetAbi,
+                  sourceUrl: "https://example.com",
+                  checksum: $checksum,
+                  timestamp: $timestamp
+                }]' \
+                jellyfin/manifest.json > /tmp/jellyfin.manifest.tmp
+              mv /tmp/jellyfin.manifest.tmp jellyfin/manifest.json
+            }
+
+            if jq -e --arg PLUGIN_GUID "$PLUGIN_GUID" '.[].guid | contains($PLUGIN_GUID)' jellyfin/manifest.json >/dev/null; then
+              update_json_field "category" "$(jq -c .category $PLUGIN_MANIFEST)"
+              update_json_field "name" "$(jq -c .name $PLUGIN_MANIFEST)"
+              update_json_field "description" "$(jq -c .description $PLUGIN_MANIFEST)"
+              update_json_field "overview" "$(jq -c .overview $PLUGIN_MANIFEST)"
+              update_json_field "owner" "$(jq -c .owner $PLUGIN_MANIFEST)"
+              update_json_field "imageUrl" "$(jq -c .imageUrl $PLUGIN_MANIFEST)"
+            else
+              add_plugin_entry
+
+              update_json_field "category" "$(jq -c .category $PLUGIN_MANIFEST)"
+              update_json_field "name" "$(jq -c .name $PLUGIN_MANIFEST)"
+              update_json_field "description" "$(jq -c .description $PLUGIN_MANIFEST)"
+              update_json_field "overview" "$(jq -c .overview $PLUGIN_MANIFEST)"
+              update_json_field "owner" "$(jq -c .owner $PLUGIN_MANIFEST)"
+              update_json_field "imageUrl" "$(jq -c .imageUrl $PLUGIN_MANIFEST)"
+              update_json_field "versions" '[]'
+            fi
+
+            add_version_entry \
+              "$(jq -r .latestVersion.tag $PLUGIN_MANIFEST)" \
+              "$(jq -r .latestVersion.changelog $PLUGIN_MANIFEST)" \
+              "$(jq -r .latestVersion.targetAbi $PLUGIN_MANIFEST)" \
+              "$(jq -r .latestVersion.timestamp $PLUGIN_MANIFEST)"
+            
+            mkdir -p Releases
+            mv "artifacts/$artifact" "Releases/$artifact"
+          done
+
+      - name: Commit release files and manifest
+        uses: stefanzweifel/git-auto-commit-action@v7
+        with:
+          commit-message: Update releases and regenerate Jellyfin manifest
+          file_pattern: Releases/ jellyfin/manifest.json
