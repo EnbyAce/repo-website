@@ -151,7 +151,7 @@ jobs:
                 --arg targetAbi "$3" \
                 --arg checksum "$(md5sum "$artifact" | awk '{print $1}')" \
                 --arg timestamp "$4" \
-                '(.[] | select(guid == $PLUGIN_GUID) | .versions) += [{
+                '(.[] | select(.guid == $PLUGIN_GUID) | .versions) += [{
                   version: $tag,
                   changelog: $changelog,
                   targetAbi: $targetAbi,
