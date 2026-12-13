@@ -65,6 +65,9 @@ jobs:
         uses: abel0b/setup-premake@v2.4
         with:
           version: "5.0.0"
+      
+      - name: Mark premake5 as executable
+        run: chmod +x "$GITHUB_WORKSPACE/.premake/premake5"
 
       - name: Setup dotnet 10.0
         uses: actions/setup-dotnet@v6
