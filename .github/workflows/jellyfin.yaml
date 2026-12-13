@@ -31,11 +31,11 @@ jobs:
               | grep "^jellyfin/plugins/" \
               | cut -d "/" -f3 \
               | sort -u \
-              | jq -R -s -c "split('\n') | map(select(length > 0))")" | tee -a "$GITHUB_OUTPUT"
+              | jq -R -s -c 'split("\n") | map(select(length > 0))')" | tee -a "$GITHUB_OUTPUT"
           else
             echo "PLUGINS=$(find jellyfin/plugins -mindepth 1 -maxdepth 1 -type d -printf "%f\n" \
               | sort \
-              | jq -R -s -c "split('\n') | map(select(length > 0))")" | tee -a "$GITHUB_OUTPUT"
+              | jq -R -s -c 'split("\n") | map(select(length > 0))')" | tee -a "$GITHUB_OUTPUT"
           fi
 
   build:
